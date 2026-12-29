@@ -59,8 +59,6 @@
 ;(package! protobuf-mode)
 ;(package! tree-sitter)
 ;(package! tree-sitter-langs)
-(package! copilot
-  :recipe (:host github :repo "copilot-emacs/copilot.el" :files ("*.el")))
 ;(package! feature-mode)
 (package! dirvish)
 (package! cns
@@ -70,12 +68,13 @@
                         '("env" "CXX=clang++" "make"))
            :files ("*.el" "cnws" "cnws.exe" "cppjieba/dict")))
 ;;(package! haki-theme)
-(package! gptel)
 (package! capnp-mode
   :recipe (:host github :repo "capnproto/capnproto"
   :files ("highlighting/emacs/*.el")))
 
-(package! eat)
-(package! claude-code
-  :recipe (:host github :repo "stevemolitor/claude-code.el"
-  :files ("*.el")))
+;; Eat needs its terminfo database alongside eat.el in straight's build directory.
+(package! eat
+  :recipe (:files ("*.el" ("term" "term/*.el") "*.texi" "*.ti"
+                   ("terminfo/e" "terminfo/e/*") ("terminfo/65" "terminfo/65/*")
+                   ("integration" "integration/*")
+                   (:exclude ".dir-locals.el" "*-tests.el"))))

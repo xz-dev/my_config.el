@@ -1,0 +1,36 @@
+;;; ide-test.el --- Load in Doom, then M-x ert RET my-project-terminal-test -*- lexical-binding: t; -*-
+
+(require 'ert)
+(require 'eat)
+
+(ert-deftest my-project-terminal-test ()
+  (let* ((root (file-name-as-directory (make-temp-file "doom-ide-" t)))
+         (file (expand-file-name "sample.el" root))
+         (eat-shell (executable-find "sh"))
+         source terminal)
+    (unwind-protect
+        (save-window-excursion
+          (with-temp-file file (insert ";; original\n"))
+          (setq source (find-file file))
+          (should (and auto-revert-mode auto-revert-use-notify))
+          (should (file-equal-p root (or (doom-project-root) default-directory)))
+          (my-project-terminal)
+          (setq terminal (current-buffer))
+          (should (eq (window-parameter nil 'window-side) 'right))
+          (let ((process (get-buffer-process terminal)))
+            (should (process-live-p process))
+            (select-window (get-buffer-window source))
+            (my-project-terminal)
+            (should (eq process (get-buffer-process (current-buffer)))))
+          (with-current-buffer source
+            (insert ";; unsaved\n")
+            (set-visited-file-modtime '(1 0))
+            (auto-revert-handler)
+            (should (buffer-modified-p))
+            (should (string-match-p "unsaved" (buffer-string)))))
+      (when (buffer-live-p terminal)
+        (let (kill-buffer-query-functions) (kill-buffer terminal)))
+      (when (buffer-live-p source)
+        (with-current-buffer source (set-buffer-modified-p nil))
+        (kill-buffer source))
+      (delete-directory root t))))

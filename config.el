@@ -109,7 +109,7 @@
                             (pyvenv-activate venv-path)
                             (cl-return-from pyvenv-autoload))))))
 
-(add-hook 'python-mode-hook 'pyvenv-autoload)
+(add-hook! '(python-mode-hook python-ts-mode-hook) #'pyvenv-autoload)
 
 ;; protobuf-mode
 (add-to-list 'auto-mode-alist '("\\.proto\\'" . protobuf-mode))
@@ -133,17 +133,13 @@
 (after! dap-mode
   (setq dap-python-debugger 'debugpy))
 
-;; GitHub Copilot
-;; accept completion from copilot and fallback to company
-(use-package! copilot
-  :hook (prog-mode . copilot-mode)
-  :bind (:map copilot-completion-map
-              ("<tab>" . 'copilot-accept-completion-by-word)
-              ("TAB" . 'copilot-accept-completion-by-word)
-              ("C-e" . 'copilot-accept-completion)
-              ("A-." . 'copilot-next-completion)
-              ("A-," . 'copilot-previous-completion)))
-;; prevent overlay conflict (company +childframe) at init.el
+;; Watch local source files even while focus stays in the terminal.
+(add-hook! 'find-file-hook
+  (defun my-watch-source-file-h ()
+    (when (and buffer-file-name (not (file-remote-p buffer-file-name))
+               (derived-mode-p 'prog-mode 'conf-mode 'yaml-mode))
+      (setq-local auto-revert-use-notify t)
+      (auto-revert-mode 1))))
 
 ;; treemacs
 (use-package! treemacs
@@ -152,10 +148,6 @@
   :config
   (setq treemacs-read-string-input 'from-minibuffer
         treemacs-width-is-initially-locked nil))
-
-;; Syntax Highlighting
-;;(global-tree-sitter-mode)
-;;(add-hook 'tree-sitter-after-on-hook #'tree-sitter-hl-mode)
 
 ;; code format
 ;(defun format-buffer-shot ()
@@ -226,24 +218,6 @@
 ;
 ;  (load-theme 'haki t))
 
-;; gptel
-(use-package! gptel
-  :config
-  ;; OpenRouter offers an OpenAI compatible API
-  (setq!
-   gptel-model "deepseek/deepseek-r1"
-   gptel-backend
-   (gptel-make-openai "OpenRouter"
-     :host "openrouter.ai"
-     :endpoint "/api/v1/chat/completions"
-     :stream t
-     :key #'gptel-api-key
-     :models '("deepseek/deepseek-r1"
-               "openai/o3-mini-high"
-               "deepseek/deepseek-chat:free"
-               "anthropic/claude-3.5-sonnet:beta"
-               "openai/gpt-4o-2024-08-06"))))
-
 ; https://github.com/blahgeek/emacs-lsp-booster
 (setenv "LSP_USE_PLISTS" "true")
 (defun lsp-booster--advice-json-parse (old-fn &rest args)
@@ -277,15 +251,31 @@
       orig-result)))
 (advice-add 'lsp-resolve-final-command :around #'lsp-booster--advice-final-command)
 
-(use-package! claude-code
-  :bind-keymap
-  ("C-c c" . claude-code-command-map) ;; or your preferred key
-  ;; Optionally define a repeat map so that "M" will cycle thru Claude auto-accept/plan/confirm modes after invoking claude-code-cycle-mode / C-c M.
-  :bind
-  (:repeat-map my-claude-code-map ("M" . claude-code-cycle-mode))
-  :config
-  ;; optional IDE integration with Monet
-  (add-hook 'claude-code-process-environment-functions #'monet-start-server-function)
-  (monet-mode 1)
+;; NeoTerm handles printable keys and C-x itself.
+(after! evil (evil-set-initial-state 'neo-term-mode 'emacs))
+(after! neo-term (define-key neo-term-mode-map (kbd "C-c C-o") #'other-window))
 
-  (claude-code-mode))
+(defun my-project-terminal (&optional program)
+  "Open or focus PROGRAM (default: a shell) on the right of this project."
+  (interactive)
+  (when (file-remote-p default-directory)
+    (user-error "Project terminals require a local directory"))
+  (require 'eat)
+  (let* ((default-directory (file-truename (or (doom-project-root) default-directory)))
+         (name (format "%s:%s" (or program "shell") (abbreviate-file-name default-directory)))
+         (args (when (equal program "herdr")
+                 ;; A bare herdr attaches to the same session in every project.
+                 (list "--session" (concat "doom-" (substring (md5 default-directory) 0 12)))))
+         (eat-kill-buffer-on-exit t)
+         (buffer (apply #'eat-make name (or program (eat-default-shell)) nil args)))
+    (select-window (display-buffer-in-side-window buffer '((side . right) (window-width . 0.45))))
+    ;; Let the agent handle Escape. C-x o still returns to the editor.
+    (when program
+      (evil-emacs-state)
+      (evil-local-set-key 'emacs [escape] (cmd! (eat-self-input 1 ?\e))))))
+
+(map! :leader :prefix "o"
+      :desc "Project Pi"       "p" (cmd! (my-project-terminal "pi"))
+      :desc "Project Herdr"    "h" (cmd! (my-project-terminal "herdr"))
+      :desc "Project terminal" "t" #'my-project-terminal
+      :desc "Project sidebar"  "e" #'+treemacs/toggle)
